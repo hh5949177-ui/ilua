@@ -136,8 +136,8 @@ function trackList(songs, { onRemove } = {}) {
         h("small", {}, song.explicit ? h("em", {}, "E") : null, artistNames(song))),
       eq()),
     h("small", { class: "dur" }, clock(song.duration)),
-    iconBtn("heart", "Suka", e => { toggleLike(song); e.currentTarget.classList.toggle("on"); }, "like " + (isLiked(song.videoId) ? "on" : "")),
-    iconBtn("plus", "Tambah ke playlist", () => addToPlaylist(song)),
+    isLocal(song) ? null : iconBtn("heart", "Suka", e => { toggleLike(song); e.currentTarget.classList.toggle("on"); }, "like " + (isLiked(song.videoId) ? "on" : "")),
+    isLocal(song) ? null : iconBtn("plus", "Tambah ke playlist", () => addToPlaylist(song)),
     onRemove ? iconBtn("trash", "Hapus", () => onRemove(i)) : null,
   )));
 }
@@ -279,6 +279,7 @@ const pages = {
       cover, h("span", {}, h("b", {}, name), h("small", {}, sub)));
     const special = name => h("div", { class: "art liked" }, icon(name));
     const list = h("div", { class: "lib-list" },
+      row("PLAYLIST", "#/local", special("library"), "Lagu dari HP", `Bisa di latar belakang · ${localMusic.songs.length} lagu`),
       row("PLAYLIST", "#/liked", special("heart"), "Lagu Disukai", `Playlist · ${library.liked.length} lagu`),
       row("PLAYLIST", "#/history", special("repeat"), "Baru Diputar", `Playlist · ${library.history.length} lagu`),
       library.playlists.map(pl => row("PLAYLIST", "#/mylist/" + pl.id, art(pl.songs[0], 120), pl.name, `Playlist kamu · ${pl.songs.length} lagu`)),
@@ -297,6 +298,25 @@ const pages = {
       chips, list, none);
   },
 
+  local(root) {
+    const songs = localMusic.songs;
+    const picker = h("label", { class: "btn tonal" }, icon("plus"), "Tambah lagu",
+      h("input", { type: "file", accept: "audio/*", multiple: true, hidden: true, onchange: async e => {
+        const files = [...e.target.files];
+        toast("Menambahkan lagu…");
+        try {
+          const added = await localMusic.add(files);
+          toast(added ? `${added} lagu ditambahkan` : "Tidak ada lagu baru yang bisa diputar");
+          navigator.storage?.persist?.();
+        } catch { toast("Gagal menyimpan. Penyimpanan penuh atau diblokir."); }
+        if (location.hash === "#/local") render();
+      } }));
+    localList(root, "Lagu dari HP", songs, async i => {
+      await localMusic.remove(songs[i].videoId).catch(() => toast("Gagal menghapus"));
+      render();
+    }, picker);
+    if (!songs.length) root.querySelector(".empty").textContent = "Tekan Tambah lagu, lalu pilih file musik di HP.";
+  },
   liked(root) { localList(root, "Lagu Disukai", library.liked, i => { library.liked.splice(i, 1); saveLibrary(); render(); }); },
   history(root) { localList(root, "Baru Diputar", library.history); },
   mylist(root, alive, id) {
@@ -441,7 +461,7 @@ async function render() {
   try { arg = raw ? decodeURIComponent(raw) : ""; } catch {}
   const page = Object.hasOwn(pages, name) ? name : "home";
   if (TABS.some(([id]) => id === page)) activeTab = page;
-  else if (["liked", "history", "mylist"].includes(page)) activeTab = "library";
+  else if (["liked", "history", "mylist", "local"].includes(page)) activeTab = "library";
   const token = ++renderToken;
   const alive = () => token === renderToken;
   closeModal();
@@ -484,6 +504,6 @@ addEventListener("hashchange", render);
 applyTheme(settings.theme);
 renderSidebar();
 setupScroll();
-render();
+localMusic.load().catch(() => {}).finally(render);
 requestAnimationFrame(() => movePill(true));
 document.fonts?.ready.then(() => movePill(true));

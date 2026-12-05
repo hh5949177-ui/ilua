@@ -49,3 +49,7 @@ Pengaturan build sudah ada di `vercel.json`. Update berikutnya: `git add . && gi
 
 - Alamat Vercel bisa dibuka siapa saja yang tahu. Jangan isi `YTMUSIC_COOKIES` di sana.
 - YouTube bisa menolak server cloud (muncul "Gagal mengambil data"). Cek Logs di dashboard Vercel.
+
+## Lagu dari HP (latar belakang + notifikasi)
+Library > Lagu dari HP > Tambah lagu. File disimpan di browser ini (alamat lain = daftar lain).
+Judul, artis, dan cover dibaca dari tag MP3. Lagu YouTube Music tetap berhenti saat web ditinggal.

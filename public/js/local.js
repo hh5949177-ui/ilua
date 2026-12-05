@@ -1,0 +1,140 @@
+/* Lagu dari HP: file milik pengguna, disimpan di IndexedDB, diputar dengan <audio>.
+   Bisa berjalan di latar belakang dan punya kontrol di notifikasi sistem. */
+const isLocal = song => !!song?.videoId?.startsWith("local:");
+
+const localMusic = {
+  songs: [],
+  audio: new Audio(),
+  db: null,
+
+  open() {
+    return this.db ??= new Promise((resolve, reject) => {
+      const req = indexedDB.open("nada", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("songs", { keyPath: "id" });
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async run(mode, action) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("songs", mode);
+      const req = action(tx.objectStore("songs"));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  },
+  toSong(r) {
+    const artist = { artistId: null, name: r.artist || "File di HP" };
+    return {
+      type: "SONG", videoId: r.id, name: r.name, artist, artists: [artist], duration: r.duration,
+      file: URL.createObjectURL(r.file),
+      thumbnails: r.cover ? [{ url: URL.createObjectURL(r.cover), width: 544, height: 544, mime: r.cover.type }] : [],
+    };
+  },
+  async load() {
+    this.songs = (await this.run("readonly", s => s.getAll())).map(r => this.toSong(r));
+  },
+  async add(files) {
+    let added = 0;
+    for (const file of files) {
+      const id = `local:${file.name}:${file.size}`;
+      if (this.songs.some(s => s.videoId === id)) continue;
+      const tags = await readTags(file).catch(() => ({}));
+      const record = {
+        id, file, cover: tags.cover || null, artist: tags.artist || "",
+        name: tags.title || file.name.replace(/\.[^.]+$/, ""), duration: await readDuration(file),
+      };
+      if (record.duration == null) continue; // bukan audio yang bisa diputar
+      await this.run("readwrite", s => s.put(record));
+      this.songs.push(this.toSong(record));
+      added++;
+    }
+    return added;
+  },
+  async remove(id) {
+    await this.run("readwrite", s => s.delete(id));
+    this.songs = this.songs.filter(s => s.videoId !== id);
+  },
+};
+
+function readDuration(file) {
+  return new Promise(resolve => {
+    const probe = new Audio();
+    const url = URL.createObjectURL(file);
+    const done = value => { clearTimeout(timer); URL.revokeObjectURL(url); resolve(value); };
+    const timer = setTimeout(() => done(null), 8000);
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => done(isFinite(probe.duration) ? Math.round(probe.duration) : 0);
+    probe.onerror = () => done(null);
+    probe.src = url;
+  });
+}
+
+/* Pembaca tag ID3v2.3/2.4 sederhana: judul, artis, dan gambar cover */
+async function readTags(file) {
+  const head = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+  if (String.fromCharCode(...head.slice(0, 3)) !== "ID3" || head[3] < 3) return {};
+  const syncsafe = (b, i) => (b[i] << 21) | (b[i + 1] << 14) | (b[i + 2] << 7) | b[i + 3];
+  const data = new Uint8Array(await file.slice(10, 10 + Math.min(syncsafe(head, 6), 8e6)).arrayBuffer());
+  const text = (enc, bytes) => new TextDecoder(["windows-1252", "utf-16", "utf-16be", "utf-8"][enc] || "utf-8")
+    .decode(bytes).replace(/\0+$/, "").replace(/\0/g, ", ");
+  const tags = {};
+  for (let i = 0; i + 10 <= data.length;) {
+    const id = String.fromCharCode(...data.slice(i, i + 4));
+    const size = head[3] === 4 ? syncsafe(data, i + 4) : new DataView(data.buffer).getUint32(i + 4);
+    if (!/^[A-Z0-9]{4}$/.test(id) || !size || i + 10 + size > data.length) break;
+    const body = data.subarray(i + 10, i + 10 + size);
+    if (id === "TIT2") tags.title = text(body[0], body.subarray(1));
+    if (id === "TPE1") tags.artist = text(body[0], body.subarray(1));
+    if (id === "APIC") {
+      let p = body.indexOf(0, 1);
+      const mime = String.fromCharCode(...body.subarray(1, p));
+      p += 2; // lewati penutup mime dan jenis gambar
+      if (body[0] === 1 || body[0] === 2) {
+        while (p + 1 < body.length && (body[p] || body[p + 1])) p += 2;
+        p += 2;
+      } else p = body.indexOf(0, p) + 1;
+      if (/^image\/(jpe?g|png|webp)$/.test(mime) && p > 0) tags.cover = new Blob([body.slice(p)], { type: mime });
+    }
+    i += 10 + size;
+  }
+  return tags;
+}
+
+/* Notifikasi sistem (Media Session), hanya untuk lagu dari HP */
+function mediaSession(song) {
+  const ms = navigator.mediaSession;
+  if (!ms) return;
+  const local = isLocal(song);
+  ms.metadata = local ? new MediaMetadata({
+    title: song.name, artist: artistNames(song), album: "Nada",
+    artwork: song.thumbnails.map(t => ({ src: t.url, sizes: "544x544", type: t.mime })),
+  }) : null;
+  const actions = {
+    play: () => localMusic.audio.play(),
+    pause: () => localMusic.audio.pause(),
+    previoustrack: () => player.prev(),
+    nexttrack: () => player.next(),
+    seekto: d => { localMusic.audio.currentTime = d.seekTime; },
+  };
+  for (const [name, fn] of Object.entries(actions)) {
+    try { ms.setActionHandler(name, local ? fn : null); } catch {}
+  }
+}
+
+(() => {
+  const audio = localMusic.audio;
+  const state = playing => {
+    if (!isLocal(player.song)) return;
+    player.playing = playing;
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+    renderState();
+  };
+  audio.addEventListener("play", () => state(true));
+  audio.addEventListener("pause", () => state(false));
+  audio.addEventListener("ended", () => {
+    if (player.repeat === "one") { audio.currentTime = 0; audio.play(); }
+    else player.next();
+  });
+})();

@@ -48,6 +48,19 @@ const player = {
     const song = this.song;
     if (!song) return;
     this.lyrics = null;
+    mediaSession(song);
+    if (isLocal(song)) {
+      clearTimeout(this.watchdog);
+      this.yt?.pauseVideo?.();
+      const audio = localMusic.audio;
+      audio.src = song.file;
+      audio.volume = store.get("volume", 80) / 100;
+      audio.play().catch(() => { this.playing = false; renderState(); toast("Tekan tombol putar"); });
+      renderPlayer();
+      if (this.view === "lyrics") this.loadLyrics();
+      return;
+    }
+    localMusic.audio.pause();
     library.history = [slim(song), ...library.history.filter(s => s.videoId !== song.videoId)].slice(0, 50);
     saveLibrary();
     renderPlayer();
@@ -71,7 +84,7 @@ const player = {
   /* Putar otomatis: tambah lagu serupa saat antrean hampir habis */
   async extend(force = false) {
     const song = this.song;
-    if (!song || (!force && (!settings.autoplay || this.repeat === "all")) || this.index < this.queue.length - 2) return;
+    if (!song || isLocal(song) || (!force && (!settings.autoplay || this.repeat === "all")) || this.index < this.queue.length - 2) return;
     try {
       const more = await getJSON(`/api/upnext/${song.videoId}`);
       const have = new Set(this.queue.map(s => s.videoId));
@@ -81,6 +94,7 @@ const player = {
   },
 
   onState(state) {
+    if (isLocal(this.song)) return;
     if (state === 0) {
       if (this.repeat === "one") { this.yt.seekTo(0); this.yt.playVideo(); }
       else this.next();
@@ -94,12 +108,14 @@ const player = {
   },
 
   onError() {
+    if (isLocal(this.song)) return;
     toast("Lagu ini tidak bisa diputar di sini, dilewati");
     if (++this.errors < 4) setTimeout(() => this.next(), 1200);
   },
 
   toggle() {
     if (!this.song) return;
+    if (isLocal(this.song)) return this.playing ? localMusic.audio.pause() : localMusic.audio.play();
     if (!this.yt?.getPlayerState) return this.start();
     this.playing ? this.yt.pauseVideo() : this.yt.playVideo();
   },
@@ -114,10 +130,20 @@ const player = {
     this.index--;
     this.start();
   },
-  seek(s) { this.yt?.seekTo?.(s, true); },
-  time() { return this.yt?.getCurrentTime?.() || 0; },
-  duration() { return this.yt?.getDuration?.() || this.song?.duration || 0; },
-  setVolume(v) { this.yt?.setVolume?.(v); store.set("volume", v); },
+  seek(s) {
+    if (isLocal(this.song)) localMusic.audio.currentTime = s;
+    else this.yt?.seekTo?.(s, true);
+  },
+  time() { return isLocal(this.song) ? localMusic.audio.currentTime : this.yt?.getCurrentTime?.() || 0; },
+  duration() {
+    const d = isLocal(this.song) ? localMusic.audio.duration : this.yt?.getDuration?.();
+    return d || this.song?.duration || 0;
+  },
+  setVolume(v) {
+    this.yt?.setVolume?.(v);
+    localMusic.audio.volume = v / 100;
+    store.set("volume", v);
+  },
   toggleShuffle() {
     this.shuffle = !this.shuffle;
     if (this.shuffle) this.queue.splice(this.index + 1, Infinity, ...shuffled(this.queue.slice(this.index + 1)));
@@ -131,6 +157,7 @@ const player = {
 
   async loadLyrics() {
     const song = this.song;
+    if (isLocal(song)) this.lyrics = {};
     if (!song || this.lyrics) return renderQueue();
     this.lyrics = { loading: true };
     renderQueue();
@@ -166,7 +193,7 @@ function controls() {
     h("span", { class: "rep" }, modeButton("repeat", "Ulangi", player.repeat !== "off", () => player.cycleRepeat()),
       player.repeat === "one" ? h("b", {}, "1") : null));
 }
-const likeButton = song => iconBtn("heart", "Suka", e => {
+const likeButton = song => isLocal(song) ? null : iconBtn("heart", "Suka", e => {
   e.stopPropagation();
   toggleLike(song);
   renderPlayer();
@@ -244,7 +271,7 @@ function renderNow() {
     h("div", { class: "now-bg" }, art(song, 544)),
     h("header", {}, iconBtn("down", "Tutup", closeNow),
       h("span", {}, { cover: "Sedang diputar", lyrics: "Lirik", queue: "Antrean" }[view]),
-      iconBtn("plus", "Tambah ke playlist", () => addToPlaylist(song))),
+      isLocal(song) ? h("span", { class: "ib" }) : iconBtn("plus", "Tambah ke playlist", () => addToPlaylist(song))),
     h("div", { class: "now-body" },
       h("div", { class: "stage-wrap" }, stage),
       h("div", { class: "now-controls" },
@@ -290,7 +317,7 @@ const eq = () => h("span", { class: "eq", "aria-hidden": true }, h("i"), h("i"),
 function placeVideo() {
   const box = $("#video");
   const stage = $("#now .cover-view");
-  if (settings.video && document.body.classList.contains("now-open") && stage) {
+  if (settings.video && !isLocal(player.song) && document.body.classList.contains("now-open") && stage) {
     const r = stage.getBoundingClientRect();
     box.classList.add("show");
     box.removeAttribute("aria-hidden");
