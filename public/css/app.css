@@ -362,3 +362,4 @@ h2::before{content:"";width:5px;height:20px;border-radius:9px;background:var(--a
 #dock a[aria-current] .ico{transform:translateY(-1px) scale(1.12)}
 @media (prefers-reduced-motion:reduce){.cover-view{animation:none}}
 .title h2::before{display:none}
+.log{background:var(--surface);border-radius:16px;padding:12px;font:11px/1.5 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;margin:8px 0 12px;color:var(--muted)}

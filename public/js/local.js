@@ -102,8 +102,33 @@ async function readTags(file) {
   return tags;
 }
 
+/* Jembatan ke APK: notifikasi native. Tidak ada efek di browser biasa. */
+const coverCache = new Map();
+async function coverData(song) {
+  const url = song.thumbnails[0]?.url;
+  if (!url) return "";
+  if (coverCache.has(url)) return coverCache.get(url);
+  try {
+    const bmp = await createImageBitmap(await (await fetch(url)).blob());
+    const c = Object.assign(document.createElement("canvas"), { width: 256, height: 256 });
+    c.getContext("2d").drawImage(bmp, 0, 0, 256, 256);
+    const data = c.toDataURL("image/jpeg", .85);
+    coverCache.set(url, data);
+    return data;
+  } catch { return ""; }
+}
+async function pushNative() {
+  const bridge = window.NadaBridge, song = player.song;
+  if (!bridge) return;
+  if (!isLocal(song)) return bridge.stop();
+  const data = await coverData(song);
+  if (player.song === song) bridge.update(song.name, artistNames(song), !localMusic.audio.paused, data);
+}
+window.nadaNative = cmd => ({ toggle: () => player.toggle(), next: () => player.next(), prev: () => player.prev() })[cmd]?.();
+
 /* Notifikasi sistem (Media Session), hanya untuk lagu dari HP */
 function mediaSession(song) {
+  pushNative();
   const ms = navigator.mediaSession;
   if (!ms) return;
   const local = isLocal(song);
@@ -130,6 +155,7 @@ function mediaSession(song) {
     player.playing = playing;
     if (navigator.mediaSession) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
     renderState();
+    pushNative();
   };
   audio.addEventListener("play", () => state(true));
   audio.addEventListener("pause", () => state(false));
@@ -137,4 +163,23 @@ function mediaSession(song) {
     if (player.repeat === "one") { audio.currentTime = 0; audio.play(); }
     else player.next();
   });
+})();
+
+/* Log diagnosis: membantu mencari tahu kenapa musik berhenti di latar belakang */
+const dlog = text => {
+  const t = new Date().toTimeString().slice(0, 8);
+  const list = store.get("log", []);
+  list.push(`${t} ${text}`);
+  store.set("log", list.slice(-60));
+};
+(() => {
+  const a = localMusic.audio;
+  for (const e of ["play", "pause", "ended", "stalled", "waiting", "error", "emptied", "abort"]) {
+    a.addEventListener(e, () => dlog(`audio:${e}${e === "error" ? " kode=" + a.error?.code : ""} t=${a.currentTime.toFixed(0)} tab=${document.visibilityState}`));
+  }
+  document.addEventListener("visibilitychange", () => dlog(`halaman ${document.visibilityState}, audio ${a.paused ? "jeda" : "main"}`));
+  document.addEventListener("freeze", () => dlog("halaman DIBEKUKAN Chrome"));
+  document.addEventListener("resume", () => dlog("halaman dilanjutkan"));
+  addEventListener("pagehide", () => dlog("pagehide"));
+  dlog("aplikasi dibuka: " + navigator.userAgent.replace(/^Mozilla\/5.0 /, "").slice(0, 90));
 })();

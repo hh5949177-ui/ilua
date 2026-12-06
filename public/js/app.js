@@ -402,6 +402,12 @@ const pages = {
       toggle("video", "Tampilkan video", "Video YouTube muncul di tempat cover pada layar pemutar"),
       toggle("anim", "Animasi", "Animasi GSAP dan Motion", () => { setupScroll(); document.documentElement.classList.toggle("no-anim", !canAnimate()); }),
       toggle("smooth", "Smooth scroll", "Guliran halus dengan Lenis", setupScroll),
+      heading("Log pemutar"),
+      h("p", { class: "hint reveal" }, "Dipakai untuk mencari tahu kenapa musik berhenti. Putar lagu dari HP, tinggalkan web, kembali, lalu buka sini."),
+      h("pre", { class: "log reveal" }, store.get("log", []).join("\n") || "Belum ada catatan."),
+      h("div", { class: "actions reveal" },
+        h("button", { class: "btn tonal", onclick: () => navigator.clipboard?.writeText(store.get("log", []).join("\n")).then(() => toast("Log disalin"), () => toast("Gagal menyalin")) }, "Salin log"),
+        h("button", { class: "btn tonal", onclick: () => { store.set("log", []); render(); } }, "Hapus log")),
       heading("Data"),
       h("div", { class: "actions reveal" },
         h("button", { class: "btn tonal", onclick: () => {
