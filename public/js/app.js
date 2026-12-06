@@ -172,7 +172,9 @@ const pages = {
   async home(root, alive) {
     const hour = new Date().getHours();
     const greet = hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 18 ? "Selamat sore" : "Selamat malam";
-    root.append(h("div", { class: "topbar reveal" },
+    root.append(h("a", { class: "banner reveal", href: "#/local" }, icon("library"),
+      h("span", {}, h("b", {}, "Putar di latar belakang"), h("small", {}, "Tambahkan lagu dari HP, lengkap dengan notifikasi kontrol"))),
+    h("div", { class: "topbar reveal" },
       h("div", {}, h("small", {}, greet), h("h1", { class: "page-title" }, "Mau dengar apa?")),
       h("a", { class: "ib round-btn", href: "#/search", "aria-label": "Cari" }, icon("search"))));
     const quick = [

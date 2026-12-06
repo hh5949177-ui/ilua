@@ -275,6 +275,7 @@ function renderNow() {
     h("div", { class: "now-body" },
       h("div", { class: "stage-wrap" }, stage),
       h("div", { class: "now-controls" },
+        h("div", { class: "source " + (isLocal(song) ? "ok" : "warn") }, isLocal(song) ? "● Latar belakang aktif" : "YouTube Music · berhenti saat web ditinggal"),
         h("div", { class: "title" }, h("span", {}, h("h2", {}, song.name), h("p", {}, artistNames(song))), likeButton(song)),
         seekBar(), controls(),
         h("div", { class: "views" }, toggleView("lyrics", "lyrics", "Lirik"), toggleView("queue", "queue", "Antrean")))));
@@ -330,6 +331,10 @@ function placeVideo() {
 }
 addEventListener("resize", placeVideo);
 
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && player.song && !isLocal(player.song) && !player.playing)
+    toast("Lagu YouTube dijeda saat web ditinggal. Pakai Lagu dari HP agar tetap berbunyi.");
+});
 let activeLine = null;
 setInterval(() => {
   if (!player.song) return;
