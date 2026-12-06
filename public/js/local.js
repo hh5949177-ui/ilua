@@ -126,26 +126,59 @@ async function pushNative() {
 }
 window.nadaNative = cmd => ({ toggle: () => player.toggle(), next: () => player.next(), prev: () => player.prev() })[cmd]?.();
 
-/* Notifikasi sistem (Media Session), hanya untuk lagu dari HP */
+/* Notifikasi sistem (Media Session) — aktif untuk lagu lokal & YouTube.
+   Lagu lokal (<audio>) jauh lebih tahan di latar belakang.
+   Lagu YouTube (iframe) tetap bisa dihentikan paksa oleh Chrome/Android. */
 function mediaSession(song) {
   pushNative();
   const ms = navigator.mediaSession;
-  if (!ms) return;
+  if (!ms || !song) return;
+
+  const artwork = (song.thumbnails || [])
+    .filter(t => t?.url)
+    .map(t => ({ src: t.url, sizes: t.width ? `${t.width}x${t.height || t.width}` : "544x544", type: t.mime || "image/jpeg" }));
+
+  try {
+    ms.metadata = new MediaMetadata({
+      title: song.name || "Nada",
+      artist: artistNames(song) || "Unknown",
+      album: isLocal(song) ? "Lagu dari HP" : "YouTube Music",
+      artwork: artwork.length ? artwork : undefined,
+    });
+  } catch {}
+
   const local = isLocal(song);
-  ms.metadata = local ? new MediaMetadata({
-    title: song.name, artist: artistNames(song), album: "Nada",
-    artwork: song.thumbnails.map(t => ({ src: t.url, sizes: "544x544", type: t.mime })),
-  }) : null;
   const actions = {
-    play: () => localMusic.audio.play(),
-    pause: () => localMusic.audio.pause(),
+    play: () => {
+      if (local) localMusic.audio.play().catch(() => {});
+      else player.yt?.playVideo?.();
+    },
+    pause: () => {
+      if (local) localMusic.audio.pause();
+      else player.yt?.pauseVideo?.();
+    },
     previoustrack: () => player.prev(),
     nexttrack: () => player.next(),
-    seekto: d => { localMusic.audio.currentTime = d.seekTime; },
+    seekto: d => {
+      if (d?.seekTime == null) return;
+      if (local) localMusic.audio.currentTime = d.seekTime;
+      else player.yt?.seekTo?.(d.seekTime, true);
+    },
+    seekbackward: d => {
+      const offset = d?.seekOffset || 10;
+      const t = Math.max(0, player.time() - offset);
+      player.seek(t);
+    },
+    seekforward: d => {
+      const offset = d?.seekOffset || 10;
+      const t = Math.min(player.duration() || 1e9, player.time() + offset);
+      player.seek(t);
+    },
   };
   for (const [name, fn] of Object.entries(actions)) {
-    try { ms.setActionHandler(name, local ? fn : null); } catch {}
+    try { ms.setActionHandler(name, fn); } catch {}
   }
+  try { ms.playbackState = player.playing ? "playing" : "paused"; } catch {}
 }
 
 (() => {
@@ -153,7 +186,7 @@ function mediaSession(song) {
   const state = playing => {
     if (!isLocal(player.song)) return;
     player.playing = playing;
-    if (navigator.mediaSession) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+    try { if (navigator.mediaSession) navigator.mediaSession.playbackState = playing ? "playing" : "paused"; } catch {}
     renderState();
     pushNative();
   };

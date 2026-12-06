@@ -103,6 +103,7 @@ const player = {
     if (state === 1) this.errors = 0;
     if (state === 1 || state === 2) {
       this.playing = state === 1;
+      try { if (navigator.mediaSession) navigator.mediaSession.playbackState = this.playing ? "playing" : "paused"; } catch {}
       renderState();
     }
   },
@@ -331,9 +332,32 @@ function placeVideo() {
 }
 addEventListener("resize", placeVideo);
 
+/* Saat halaman kembali terlihat, coba lanjutkan pemutaran YouTube jika sebelumnya sedang main.
+   Media Session sudah di-set agar notifikasi sistem tetap muncul. */
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && player.song && !isLocal(player.song) && !player.playing)
-    toast("Lagu YouTube dijeda saat web ditinggal. Pakai Lagu dari HP agar tetap berbunyi.");
+  if (document.hidden) return;
+  if (!player.song || isLocal(player.song)) return;
+  // Jika state masih "playing" tapi YT sudah dijeda oleh browser, coba resume
+  const ytState = player.yt?.getPlayerState?.();
+  if (player.playing && (ytState === 2 || ytState === -1 || ytState === 5)) {
+    try { player.yt.playVideo(); } catch {}
+  }
+  // Update Media Session state
+  try {
+    if (navigator.mediaSession) {
+      navigator.mediaSession.playbackState = player.playing ? "playing" : "paused";
+    }
+  } catch {}
+});
+
+/* Saat halaman dibekukan/ditinggalkan, pastikan metadata Media Session tetap ada */
+document.addEventListener("freeze", () => {
+  if (player.song) mediaSession(player.song);
+});
+document.addEventListener("resume", () => {
+  if (player.song && player.playing && !isLocal(player.song)) {
+    try { player.yt?.playVideo?.(); } catch {}
+  }
 });
 let activeLine = null;
 setInterval(() => {

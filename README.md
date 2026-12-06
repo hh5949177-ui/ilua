@@ -29,7 +29,9 @@ Buka http://localhost:3000 di browser HP.
 ## Catatan
 - Audio diputar lewat pemutar YouTube yang disembunyikan. Aturan YouTube mewajibkan pemutarnya terlihat,
   jadi pakai untuk pribadi saja. Video bisa ditampilkan lewat Setting > Tampilkan video.
-  Di HP, musik biasanya berhenti saat layar mati.
+- Media Session aktif untuk lagu YouTube & lokal (notifikasi + kontrol di lock screen / notification shade).
+  Namun lagu YouTube (iframe) masih bisa dihentikan paksa oleh Chrome/Android saat layar mati atau
+  aplikasi ditinggal. Lagu dari HP (`Library > Lagu dari HP`) jauh lebih tahan di latar belakang.
 - Sebagian lagu melarang diputar di luar YouTube; otomatis dilewati.
 - API ini tidak resmi, bisa berubah sewaktu-waktu.
 - Pembiasan liquid glass penuh hanya di Chrome/Edge; browser lain memakai blur kaca.
@@ -52,4 +54,6 @@ Pengaturan build sudah ada di `vercel.json`. Update berikutnya: `git add . && gi
 
 ## Lagu dari HP (latar belakang + notifikasi)
 Library > Lagu dari HP > Tambah lagu. File disimpan di browser ini (alamat lain = daftar lain).
-Judul, artis, dan cover dibaca dari tag MP3. Lagu YouTube Music tetap berhenti saat web ditinggal.
+Judul, artis, dan cover dibaca dari tag MP3.
+Lagu dari HP paling tahan saat layar mati / beralih aplikasi. Lagu YouTube sekarang juga punya
+kontrol Media Session, tapi browser tetap bisa menghentikannya di latar belakang.

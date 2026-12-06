@@ -1,4 +1,8 @@
-node_modules
-public/vendor
+node_modules/
 .env
-.vercel
+.env.*
+!.env.example
+*.log
+dist/
+build/
+.next/
